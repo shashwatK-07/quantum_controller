@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qctrl7020"
+version = "0.1.0"
+description = "Python superconducting-qubit emulator for the QCTRL-7020 FPGA controller"
+requires-python = ">=3.10"
+dependencies = ["numpy", "pyserial"]
+
+[project.optional-dependencies]
+dev = ["pytest", "qiskit", "matplotlib"]
+
+[tool.setuptools]
+packages = ["emulator"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
