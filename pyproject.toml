@@ -7,7 +7,7 @@ name = "qctrl7020"
 version = "0.1.0"
 description = "Python superconducting-qubit emulator for the QCTRL-7020 FPGA controller"
 requires-python = ">=3.10"
-dependencies = ["numpy", "pyserial"]
+dependencies = ["numpy", "scipy", "pyserial"]
 
 [project.optional-dependencies]
 dev = ["pytest", "qiskit", "matplotlib"]

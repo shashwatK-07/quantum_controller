@@ -33,6 +33,6 @@ pytest
 ## Roadmap
 
 - [ ] Phase 1: finalize interface spec
-- [ ] Phase 2: `protocol.py` (framing, CRC-16), `emulator.py` (pulse reconstruction, evolution, readout), tests
+- [x] Phase 2: `protocol.py` (framing, CRC-16), `emulator.py` (pulse reconstruction, evolution, readout), tests
 - [ ] Phase 3: `serial_service.py`, end-to-end on hardware
 - [ ] Phase 4: Rabi sweep, T1/T2, CNOT/Bell state

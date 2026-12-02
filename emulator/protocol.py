@@ -23,6 +23,7 @@ CRC_LEN = 2
 # Field limits from spec sections 02 and 04.
 MAX_FREQ_WORD = 31
 MAX_PHASE_INDEX = 63
+MIN_AMPLITUDE = -32768  # negative gain allowed (project decision): flips the drive by 180 degrees
 MAX_AMPLITUDE = 32767
 MAX_DURATION = 65535
 MIN_SAMPLE_COUNT = 1
@@ -211,7 +212,7 @@ def _validate_pulse(p: Pulse, seq: int | None = None) -> None:
     _check(p.channel == 0, f"channel must be 0 in V1, got {p.channel}", seq)
     _check(0 <= p.freq_word <= MAX_FREQ_WORD, f"freq_word {p.freq_word} not in 0-{MAX_FREQ_WORD}", seq)
     _check(0 <= p.start_phase <= MAX_PHASE_INDEX, f"start_phase {p.start_phase} not in 0-{MAX_PHASE_INDEX}", seq)
-    _check(0 <= p.amplitude <= MAX_AMPLITUDE, f"amplitude {p.amplitude} not in 0-{MAX_AMPLITUDE}", seq)
+    _check(MIN_AMPLITUDE <= p.amplitude <= MAX_AMPLITUDE, f"amplitude {p.amplitude} does not fit in i16", seq)
     _check(1 <= p.duration <= MAX_DURATION, f"duration {p.duration} not in 1-{MAX_DURATION}", seq)
 
 

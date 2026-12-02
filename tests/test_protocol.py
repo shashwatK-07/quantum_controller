@@ -218,8 +218,6 @@ def test_iq_data_length_mismatch_with_sample_count():
         {"start_phase": 64},  # invalid phase
         {"freq_word": 32},
         {"channel": 1},
-        {"amplitude": -1},
-        {"amplitude": 32768},
     ],
 )
 def test_invalid_pulse_fields_rejected_on_encode_and_decode(overrides):
@@ -244,6 +242,19 @@ def test_invalid_pulse_fields_rejected_on_encode_and_decode(overrides):
     with pytest.raises(ProtocolError) as exc:
         decode_payload(frame)
     assert exc.value.code == ErrorCode.INVALID_FIELD and exc.value.seq == 3
+
+
+@pytest.mark.parametrize("amplitude", [-32768, -1, 0, 32767])
+def test_negative_gain_is_allowed(amplitude):
+    pulse = Pulse(1, 0, 0, 0, 0, amplitude, 10)
+    (frame,) = parse_all(encode_message(pulse, 0))
+    assert decode_payload(frame) == pulse
+
+
+@pytest.mark.parametrize("amplitude", [32768, -32769])
+def test_gain_outside_i16_is_rejected(amplitude):
+    with pytest.raises(ProtocolError):
+        encode_message(Pulse(1, 0, 0, 0, 0, amplitude, 10), 0)
 
 
 @pytest.mark.parametrize("count", [0, 65])
