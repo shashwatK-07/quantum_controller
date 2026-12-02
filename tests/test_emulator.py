@@ -104,19 +104,26 @@ def test_frequency_word_advances_lut_address_each_sample():
     assert list(q) == [(GAIN * int(LUT[a])) >> 15 for a in addr]
 
 
-def test_negative_gain_reverses_the_drive():
-    i_pos, _ = pulse_samples(0, 0, GAIN, 4)
-    i_neg, _ = pulse_samples(0, 0, -GAIN, 4)
-    assert (i_neg < 0).all() and np.abs(i_pos + i_neg).max() <= 1  # equal up to one LSB of floor rounding
+def test_negative_gain_on_the_wire_is_rejected_with_error_2():
+    # Phase already covers every axis (phase 32 is -X), so gain must be non-negative.
+    import struct
+
+    payload = struct.pack("<IQBBBhH", 8, 0, 0, 0, 0, -GAIN, 10)
+    emu = QubitEmulator(seed=0)
+    (frame,) = FrameParser().feed(encode_frame(0x10, 2, payload))
+    (reply,) = FrameParser().feed(emu.handle_frame(frame))
+    assert decode_payload(reply) == Error(8, ErrorCode.INVALID_FIELD)
+    assert emu.probability_one == 0.0
 
 
-def test_negative_x_pulse_rotates_the_other_way_but_still_flips():
+def test_opposite_phase_gives_the_reverse_rotation():
+    # What negative gain would have done: phase index 32 (180 deg) drives -X, i.e. RX(-pi).
     emu = QubitEmulator(seed=1)
-    emu.handle_message(Pulse(1, 0, 0, 0, 0, -GAIN, 10))
+    emu.handle_message(Pulse(1, 0, 0, 0, 32, GAIN, 10))
     assert emu.probability_one == pytest.approx(1.0, abs=1e-3)
-    plus_state = qiskit_state([(0, 10)])
-    # RX(-pi)|0> = +i|1> versus RX(pi)|0> = -i|1>: same physical state, opposite global phase.
-    assert fidelity(emu.state, plus_state) > 0.999
+    reference = QuantumCircuit(1)
+    reference.rx(-math.pi, 0)
+    assert fidelity(emu.state, Statevector.from_instruction(reference).data) > 0.999
 
 
 # --------------------------------------------------------------- state evolution
