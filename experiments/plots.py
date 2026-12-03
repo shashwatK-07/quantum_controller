@@ -101,6 +101,69 @@ def plot_rabi(shots: int = 500, seed: int = 2026) -> Path:
     return _save(fig, "rabi_sweep.png")
 
 
+def _measured(ax, x, result, shots_label: str) -> None:
+    ax.errorbar(
+        x,
+        result.measured,
+        yerr=result.error,
+        fmt="o",
+        color=SERIES_1,
+        markersize=6,
+        markeredgecolor="white",
+        markeredgewidth=1.2,
+        elinewidth=1.2,
+        capsize=2,
+        label=shots_label,
+        zorder=3,
+    )
+
+
+def plot_decoherence(t1_us: float = 20.0, t2_us: float = 15.0, seed: int = 2026) -> Path:
+    from emulator.experiments import ramsey_experiment, ramsey_model, t1_experiment, t1_model
+
+    t1, t2 = t1_us * 1e-6, t2_us * 1e-6
+    t1_res = t1_experiment(MockFPGA(LocalLink(QubitEmulator(seed=seed, t1=t1, t2=t2))), range(0, 5001, 125), shots=400)
+    ram_res = ramsey_experiment(
+        MockFPGA(LocalLink(QubitEmulator(seed=seed + 1, t1=t1, t2=t2))), range(0, 2501, 20), shots=200, detuning_hz=400e3
+    )
+
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 5.0), dpi=150)
+    us = 1e6
+
+    fine = np.linspace(0, t1_res.delays_s.max(), 400)
+    _measured(left, t1_res.delays_s * us, t1_res, f"Measured ({t1_res.shots} shots, ±1σ)")
+    left.plot(fine * us, t1_model(fine, **t1_res.fit_params), color=SERIES_2, linewidth=2, label="Fit  A·e^(−t/T1) + B")
+    fit_t1, err_t1 = t1_res.fit_params["t1"] * us, t1_res.fit_errors["t1"] * us
+    left.text(
+        0.97, 0.93, f"T1 = {fit_t1:.1f} ± {err_t1:.1f} µs\n(configured {t1_us:g} µs)",
+        transform=left.transAxes, ha="right", va="top", fontsize=10, color=INK,
+    )  # fmt: skip
+    _style(left, "T1 relaxation", "X pulse, wait t, read out", "Wait time t (µs)", "P(1)")
+    left.set_ylim(-0.05, 1.08)
+    _legend(left, ncol=2)
+
+    fine = np.linspace(0, ram_res.delays_s.max(), 2000)
+    _measured(right, ram_res.delays_s * us, ram_res, f"Measured ({ram_res.shots} shots, ±1σ)")
+    right.plot(
+        fine * us, ramsey_model(fine, **ram_res.fit_params), color=SERIES_2, linewidth=1.5, label="Fit  B + A·e^(−t/T2)·cos(2πft + φ)"
+    )
+    fit_t2, err_t2 = ram_res.fit_params["t2"] * us, ram_res.fit_errors["t2"] * us
+    right.text(
+        0.97, 0.93, f"T2 = {fit_t2:.1f} ± {err_t2:.1f} µs\n(configured {t2_us:g} µs)",
+        transform=right.transAxes, ha="right", va="top", fontsize=10, color=INK,
+    )  # fmt: skip
+    _style(
+        right,
+        "Ramsey (T2)",
+        "X/2, wait t, X/2 with phase advanced 2π·400 kHz·t (virtual detuning)",
+        "Wait time t (µs)",
+        "P(1)",
+    )
+    right.set_ylim(-0.05, 1.08)
+    _legend(right, ncol=2)
+    return _save(fig, "decoherence.png")
+
+
 def _save(fig, name: str) -> Path:
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     path = FIG_DIR / name
@@ -110,7 +173,7 @@ def _save(fig, name: str) -> Path:
     return path
 
 
-PLOTS = {"rabi": plot_rabi}
+PLOTS = {"rabi": plot_rabi, "decoherence": plot_decoherence}
 
 
 def main(argv: list[str] | None = None) -> int:

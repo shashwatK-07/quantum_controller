@@ -132,6 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="QCTRL-7020 qubit emulator on UART B")
     ap.add_argument("--port", help="serial port (e.g. COM5) or pyserial URL")
     ap.add_argument("--seed", type=int, default=None, help="RNG seed for reproducible runs")
+    ap.add_argument("--t1-us", type=float, default=None, help="T1 relaxation time in microseconds (default: ideal)")
+    ap.add_argument("--t2-us", type=float, default=None, help="T2 dephasing time in microseconds, <= 2*T1")
     ap.add_argument("--list-ports", action="store_true", help="list serial ports and exit")
     ap.add_argument("-v", "--verbose", action="store_true", help="log every frame")
     args = ap.parse_args(argv)
@@ -147,8 +149,18 @@ def main(argv: list[str] | None = None) -> int:
     if not args.port:
         ap.error("--port is required (use --list-ports to find it)")
 
+    us = 1e-6
+    try:
+        emulator = QubitEmulator(
+            seed=args.seed,
+            t1=None if args.t1_us is None else args.t1_us * us,
+            t2=None if args.t2_us is None else args.t2_us * us,
+        )
+    except ValueError as err:
+        ap.error(str(err))
+
     port = open_port(args.port)
-    service = SerialService(port, QubitEmulator(seed=args.seed))
+    service = SerialService(port, emulator)
     print(f"Emulator listening on {args.port} at {BAUDRATE} 8N1. Ctrl+C to stop.")
     try:
         service.run()

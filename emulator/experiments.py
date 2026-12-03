@@ -68,3 +68,92 @@ def pi_pulse_length(result: RabiResult) -> int:
     """Calibration step: the first duration where the measured P(1) peaks."""
     first_period = result.durations <= 20
     return int(result.durations[first_period][np.argmax(result.measured[first_period])])
+
+
+# ------------------------------------------------------------- T1 and Ramsey
+
+PI_SAMPLES = 10  # X at full gain
+HALF_PI_SAMPLES = 5  # X/2 at full gain
+
+
+@dataclass
+class DecayResult:
+    delays_s: np.ndarray  # idle time between preparation and readout / second pulse
+    measured: np.ndarray
+    error: np.ndarray
+    shots: int
+    fit_params: dict  # fitted parameters by name
+    fit_errors: dict  # one-sigma uncertainties from the fit covariance
+    phases: np.ndarray | None = None  # Ramsey only: LUT phase index used for the second pulse
+
+
+def _fit(model, x, y, sigma, p0, names):
+    from scipy.optimize import curve_fit
+
+    # Shot-noise sigma is zero where p is exactly 0 or 1; floor it so the fit stays weighted.
+    sigma = np.maximum(sigma, 0.01)
+    popt, pcov = curve_fit(model, x, y, p0=p0, sigma=sigma, absolute_sigma=True, maxfev=20000)
+    perr = np.sqrt(np.diag(pcov))
+    return dict(zip(names, popt)), dict(zip(names, perr))
+
+
+def t1_model(t, amplitude, t1, offset):
+    return amplitude * np.exp(-t / t1) + offset
+
+
+def t1_experiment(fpga: MockFPGA, delays_ticks, shots: int = 300, t1_guess: float = 20e-6) -> DecayResult:
+    """X pulse, wait, read: P(1) = A*exp(-t/T1) + B."""
+    delays_ticks = np.asarray(list(delays_ticks))
+    measured = []
+    for d in delays_ticks:
+        ones = 0
+        for _ in range(shots):
+            fpga.reset()
+            fpga.pulse(0, PI_SAMPLES)
+            fpga.wait(int(d))
+            ones += fpga.readout()
+        measured.append(ones / shots)
+    measured = np.array(measured)
+    err = binomial_error(measured, shots)
+    t = delays_ticks * 20e-9
+    params, perr = _fit(t1_model, t, measured, err, p0=[1.0, t1_guess, 0.0], names=["amplitude", "t1", "offset"])
+    return DecayResult(t, measured, err, shots, params, perr)
+
+
+def ramsey_phase_index(delay_s: float, detuning_hz: float) -> int:
+    """Virtual detuning: advance the second pulse's phase by 2*pi*f*t, quantized to the 64-entry LUT."""
+    return int(round(64 * detuning_hz * delay_s)) % 64
+
+
+def ramsey_model(t, amplitude, t2, freq, phase0, offset):
+    return amplitude * np.exp(-t / t2) * np.cos(2 * np.pi * freq * t + phase0) + offset
+
+
+def ramsey_experiment(
+    fpga: MockFPGA, delays_ticks, shots: int = 300, detuning_hz: float = 400e3, t2_guess: float = 15e-6
+) -> DecayResult:
+    """X/2, wait, X/2 with phase advanced by 2*pi*f*t: P(1) = 1/2 + 1/2*exp(-t/T2)*cos(2*pi*f*t)."""
+    delays_ticks = np.asarray(list(delays_ticks))
+    t = delays_ticks * 20e-9
+    phases = np.array([ramsey_phase_index(ti, detuning_hz) for ti in t])
+    measured = []
+    for d, phase in zip(delays_ticks, phases):
+        ones = 0
+        for _ in range(shots):
+            fpga.reset()
+            fpga.pulse(0, HALF_PI_SAMPLES)
+            fpga.wait(int(d))
+            fpga.pulse(int(phase), HALF_PI_SAMPLES)
+            ones += fpga.readout()
+        measured.append(ones / shots)
+    measured = np.array(measured)
+    err = binomial_error(measured, shots)
+    params, perr = _fit(
+        ramsey_model,
+        t,
+        measured,
+        err,
+        p0=[0.5, t2_guess, detuning_hz, 0.0, 0.5],
+        names=["amplitude", "t2", "freq", "phase0", "offset"],
+    )
+    return DecayResult(t, measured, err, shots, params, perr, phases)

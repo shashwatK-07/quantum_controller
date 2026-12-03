@@ -251,5 +251,11 @@ def test_cli_requires_a_port():
     assert exc.value.code == 2
 
 
+def test_cli_rejects_unphysical_t2():
+    with pytest.raises(SystemExit) as exc:
+        main(["--port", "loop://", "--t1-us", "10", "--t2-us", "30"])
+    assert exc.value.code == 2
+
+
 def test_cli_lists_ports(capsys):
     assert main(["--list-ports"]) == 0

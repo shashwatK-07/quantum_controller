@@ -64,6 +64,18 @@ python experiments/plots.py all
 
 ![Rabi oscillation](docs/figures/rabi_sweep.png)
 
+### Decoherence (T1/T2)
+
+By default the qubit is ideal, as in the V1 spec. Pass T1 and T2 to add energy relaxation and dephasing. T2 must be at most 2·T1.
+
+```
+qctrl-emulator --port COM5 --t1-us 20 --t2-us 15
+```
+
+The T1 and Ramsey experiments measure these values back through the protocol (`python experiments/plots.py decoherence`):
+
+![T1 and Ramsey](docs/figures/decoherence.png)
+
 ## Roadmap
 
 - [ ] Phase 1: finalize interface spec
