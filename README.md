@@ -30,6 +30,18 @@ pip install -e .[dev]
 pytest
 ```
 
+## Running the emulator
+
+Connect the CP2102 adapter for UART B, find its COM port, then start the emulator:
+
+```
+qctrl-emulator --list-ports
+qctrl-emulator --port COM5 --seed 1 -v
+```
+
+`-v` logs every frame and each measured bit. The bit is logged locally for verification only and is never sent to the FPGA.
+A partial frame followed by 2 s of silence is discarded. `--port` also accepts pyserial URLs such as `socket://host:port`.
+
 ## Roadmap
 
 - [ ] Phase 1: finalize interface spec

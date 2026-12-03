@@ -9,6 +9,9 @@ description = "Python superconducting-qubit emulator for the QCTRL-7020 FPGA con
 requires-python = ">=3.10"
 dependencies = ["numpy", "scipy", "pyserial"]
 
+[project.scripts]
+qctrl-emulator = "emulator.serial_service:main"
+
 [project.optional-dependencies]
 dev = ["pytest", "qiskit", "matplotlib"]
 
