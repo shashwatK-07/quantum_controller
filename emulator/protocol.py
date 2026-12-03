@@ -58,12 +58,25 @@ class ProtocolError(Exception):
 # --------------------------------------------------------------------------- CRC
 
 
-def crc16_ccitt_false(data: bytes, init: int = 0xFFFF) -> int:
+def crc16_ccitt_false_bitwise(data: bytes, init: int = 0xFFFF) -> int:
+    """Reference implementation, one bit at a time (the way the RTL computes it)."""
     crc = init
     for byte in data:
         crc ^= byte << 8
         for _ in range(8):
             crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return crc
+
+
+# _CRC_TABLE[b] is the effect of shifting byte b through the 8 bit-steps above, precomputed.
+_CRC_TABLE = [crc16_ccitt_false_bitwise(bytes([b]), init=0) for b in range(256)]
+
+
+def crc16_ccitt_false(data: bytes, init: int = 0xFFFF) -> int:
+    """Table-driven CRC-16/CCITT-FALSE: one lookup per byte; identical to the bitwise version."""
+    crc = init
+    for byte in data:
+        crc = ((crc << 8) & 0xFFFF) ^ _CRC_TABLE[(crc >> 8) ^ byte]
     return crc
 
 

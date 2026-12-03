@@ -42,6 +42,28 @@ qctrl-emulator --port COM5 --seed 1 -v
 `-v` logs every frame and each measured bit. The bit is logged locally for verification only and is never sent to the FPGA.
 A partial frame followed by 2 s of silence is discarded. `--port` also accepts pyserial URLs such as `socket://host:port`.
 
+## Rehearsing without the board
+
+`emulator/mock_fpga.py` plays the FPGA's role. It sends the same frames, follows the same timing rules and classifies readout with `sum(I) >= 0`. Run it in two terminals:
+
+```
+python -m emulator.mock_fpga --listen 5000
+qctrl-emulator --port socket://127.0.0.1:5000 -v
+```
+
+It runs the demo gates (X, X/2, H) and prints P(1) for each. Run `python -m emulator.mock_fpga` with no arguments to use an in-process emulator instead.
+
+## Experiments and figures
+
+Every figure goes through the full protocol path: mock FPGA → frames → emulator → noisy I/Q → classification.
+
+```
+python experiments/plots.py rabi     # docs/figures/rabi_sweep.png
+python experiments/plots.py all
+```
+
+![Rabi oscillation](docs/figures/rabi_sweep.png)
+
 ## Roadmap
 
 - [ ] Phase 1: finalize interface spec

@@ -1,3 +1,4 @@
+import random
 import struct
 
 import pytest
@@ -15,6 +16,7 @@ from emulator.protocol import (
     Readout,
     Reset,
     crc16_ccitt_false,
+    crc16_ccitt_false_bitwise,
     decode_payload,
     encode_frame,
     encode_message,
@@ -37,6 +39,14 @@ def parse_all(data: bytes):
 def test_crc_standard_check_value():
     # Published check value for CRC-16/CCITT-FALSE.
     assert crc16_ccitt_false(b"123456789") == 0x29B1
+
+
+def test_table_crc_matches_bitwise_reference():
+    rng = random.Random(0)
+    for n in [0, 1, 2, 27, 1030]:
+        for _ in range(50):
+            data = bytes(rng.randrange(256) for _ in range(n))
+            assert crc16_ccitt_false(data) == crc16_ccitt_false_bitwise(data)
 
 
 def test_spec_x_pulse_frame_is_byte_exact():

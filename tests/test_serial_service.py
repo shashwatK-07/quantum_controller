@@ -197,16 +197,20 @@ def test_end_to_end_over_pyserial_socket_transport():
     # pyserial's socket:// URL, exactly as it would open COM5.
     server = socket.create_server(("127.0.0.1", 0))
     url = f"socket://127.0.0.1:{server.getsockname()[1]}"
-    holder = {}
+    holder, ready = {}, threading.Event()
 
     def serve():
         holder["port"] = open_port(url)
         holder["service"] = SerialService(holder["port"], QubitEmulator(seed=1))
+        ready.set()
         holder["service"].run()
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
     fpga, _ = server.accept()
+    # pyserial's socket:// open() clears its input buffer after connecting, so anything
+    # sent before open_port() returns can be dropped. Wait until the port is fully open.
+    assert ready.wait(timeout=5)
     fpga.settimeout(2.0)  # the spec's response timeout
     parser = FrameParser()
 
