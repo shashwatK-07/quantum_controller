@@ -182,12 +182,21 @@ def _demo(fpga: MockFPGA, shots: int) -> None:
         print(f"{name:4s} P(1) = {ones / shots:.3f}  ({shots} shots)")
 
 
+def _bell_demo(fpga: MockFPGA, shots: int) -> None:
+    from .experiments import bell_experiment
+
+    result = bell_experiment(fpga, shots)
+    counts = "  ".join(f"{k}: {v}" for k, v in result.counts.items())
+    print(f"Bell (q0 q1)  {counts}  -> qubits agree in {result.correlation:.1%} of {shots} shots")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Play the FPGA against a qubit emulator")
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--port", help="serial port or pyserial URL of a running qctrl-emulator")
     where.add_argument("--listen", type=int, metavar="TCP_PORT", help="wait for qctrl-emulator to connect via socket://")
     ap.add_argument("--shots", type=int, default=200)
+    ap.add_argument("--bell", action="store_true", help="also prepare and read a Bell state (emulator needs --qubits 2)")
     args = ap.parse_args(argv)
 
     if args.port:
@@ -204,13 +213,15 @@ def main(argv: list[str] | None = None) -> int:
         link = SerialLink(port)
     else:
         port = None
-        link = LocalLink(QubitEmulator())
+        link = LocalLink(QubitEmulator(n_qubits=2 if args.bell else 1))
         print("No --port/--listen given: using an in-process emulator.")
 
     try:
         fpga = MockFPGA(link)
         fpga.sync()
         _demo(fpga, args.shots)
+        if args.bell:
+            _bell_demo(fpga, args.shots)
     finally:
         if port is not None:
             port.close()

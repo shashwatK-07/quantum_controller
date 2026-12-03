@@ -12,8 +12,36 @@ from dataclasses import dataclass
 import numpy as np
 
 from .emulator import QubitEmulator
-from .mock_fpga import FULL_GAIN, MockFPGA
-from .protocol import Pulse
+from .mock_fpga import FULL_GAIN, LocalLink, MockFPGA
+from .protocol import CHANNEL_COUPLER, Pulse
+
+# ------------------------------------------------------------ gate library
+
+# Single-qubit gates as (phase index, samples) pulses at full gain, K = 0 (spec section 07).
+GATES = {
+    "X": [(0, 10)],
+    "Y": [(16, 10)],
+    "X/2": [(0, 5)],
+    "Y/2": [(16, 5)],
+    "H": [(0, 10), (48, 5)],  # X then -Y/2 = Hadamard up to a global phase
+}
+CZ_SAMPLES = 10  # coupler at full gain: conditional phase pi on |11>
+
+
+def gate(fpga: MockFPGA, name: str, qubit: int = 0) -> None:
+    for phase, samples in GATES[name]:
+        fpga.pulse(phase, samples, channel=qubit)
+
+
+def cz(fpga: MockFPGA) -> None:
+    fpga.pulse(0, CZ_SAMPLES, channel=CHANNEL_COUPLER)
+
+
+def cnot(fpga: MockFPGA, control: int, target: int) -> None:
+    """CNOT = H(target) . CZ . H(target): the CZ flips the sign of |11>, the Hadamards turn that into a bit flip."""
+    gate(fpga, "H", target)
+    cz(fpga)
+    gate(fpga, "H", target)
 
 
 def binomial_error(p: np.ndarray, shots: int) -> np.ndarray:
@@ -118,6 +146,51 @@ def t1_experiment(fpga: MockFPGA, delays_ticks, shots: int = 300, t1_guess: floa
     t = delays_ticks * 20e-9
     params, perr = _fit(t1_model, t, measured, err, p0=[1.0, t1_guess, 0.0], names=["amplitude", "t1", "offset"])
     return DecayResult(t, measured, err, shots, params, perr)
+
+
+def bell_prepare(fpga: MockFPGA) -> None:
+    """|00> -> (|00> + |11>)/sqrt(2): H on qubit 0, then CNOT(0 -> 1)."""
+    gate(fpga, "H", 0)
+    cnot(fpga, control=0, target=1)
+
+
+BELL_OUTCOMES = ["00", "01", "10", "11"]  # written q0 q1
+
+
+@dataclass
+class BellResult:
+    counts: dict  # outcome "q0q1" -> number of shots
+    shots: int
+    fidelity: float  # <Phi+|rho|Phi+> of the emulator's state just before readout
+
+    @property
+    def probabilities(self) -> dict:
+        return {k: v / self.shots for k, v in self.counts.items()}
+
+    @property
+    def correlation(self) -> float:
+        """Fraction of shots where both qubits agree (1.0 for a perfect Bell state)."""
+        return (self.counts["00"] + self.counts["11"]) / self.shots
+
+
+def bell_fidelity(**emulator_kwargs) -> float:
+    """Overlap of the prepared state with the ideal Bell state (|00> + |11>)/sqrt(2)."""
+    emu = QubitEmulator(n_qubits=2, **emulator_kwargs)
+    bell_prepare(MockFPGA(LocalLink(emu)))
+    rho = emu.rho
+    return float(np.real(rho[0, 0] + rho[3, 3] + 2 * rho[0, 3]) / 2)
+
+
+def bell_experiment(fpga: MockFPGA, shots: int = 1000, **emulator_kwargs) -> BellResult:
+    """Prepare the Bell state each shot and read out both qubits (q0, then q1, same tick)."""
+    counts = dict.fromkeys(BELL_OUTCOMES, 0)
+    for _ in range(shots):
+        fpga.reset()
+        bell_prepare(fpga)
+        b0 = fpga.readout(channel=0)
+        b1 = fpga.readout(channel=1)
+        counts[f"{b0}{b1}"] += 1
+    return BellResult(counts, shots, bell_fidelity(**emulator_kwargs))
 
 
 def ramsey_phase_index(delay_s: float, detuning_hz: float) -> int:

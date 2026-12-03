@@ -76,9 +76,21 @@ The T1 and Ramsey experiments measure these values back through the protocol (`p
 
 ![T1 and Ramsey](docs/figures/decoherence.png)
 
+### Two qubits: CZ, CNOT and Bell state (proposed extension)
+
+`--qubits 2` enables qubit 1 on channel 1 and a CZ coupler on channel 2. CNOT is built as H·CZ·H on the target. The wire contract is proposed in [docs/Spec_Addendum_Two_Qubit.md](docs/Spec_Addendum_Two_Qubit.md) and still needs agreement with the hardware partner. V1 behavior is unchanged by default.
+
+```
+qctrl-emulator --port COM5 --qubits 2
+python -m emulator.mock_fpga --bell          # in-process rehearsal, including a Bell state
+python experiments/plots.py bell
+```
+
+![Bell state](docs/figures/bell_state.png)
+
 ## Roadmap
 
 - [ ] Phase 1: finalize interface spec
 - [x] Phase 2: `protocol.py` (framing, CRC-16), `emulator.py` (pulse reconstruction, evolution, readout), tests
 - [ ] Phase 3: `serial_service.py`, end-to-end on hardware
-- [ ] Phase 4: Rabi sweep, T1/T2, CNOT/Bell state
+- [x] Phase 4: Rabi sweep, T1/T2, CNOT/Bell state (software side; two-qubit wire contract still to be agreed)

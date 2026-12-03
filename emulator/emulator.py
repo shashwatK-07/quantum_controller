@@ -18,6 +18,7 @@ from functools import lru_cache
 import numpy as np
 
 from .protocol import (
+    CHANNEL_COUPLER,
     Ack,
     Error,
     ErrorCode,
@@ -124,6 +125,14 @@ def sample_unitaries(i: np.ndarray, q: np.ndarray) -> np.ndarray:
     u[:, 0, 1] = -1j * np.conj(w)
     u[:, 1, 0] = -1j * w
     return u
+
+
+def coupler_phase_per_sample(amplitude: int) -> float:
+    """Conditional phase on |11> from one coupler sample: H/hbar = Omega*(gain/32768)*|11><11|.
+
+    Same Omega as the drive, so 10 samples at full gain give a phase of pi: a CZ gate.
+    """
+    return RABI_OMEGA * (amplitude / Q15_ONE) * SAMPLE_PERIOD_S
 
 
 # ------------------------------------------------------------- 3. decoherence
@@ -289,6 +298,19 @@ class QubitEmulator:
         key = ("pulse", qubit, pulse.freq_word, pulse.start_phase, pulse.amplitude, pulse.duration)
         return self._cached(key, build)
 
+    def _coupler_channel(self, pulse: Pulse) -> np.ndarray:
+        """CZ-type coupler pulse: |11> picks up phase; every sample is identical."""
+
+        def build():
+            phi = coupler_phase_per_sample(pulse.amplitude)
+            if not self.decoherence:
+                return np.diag([1, 1, 1, np.exp(-1j * phi * pulse.duration)]).astype(np.complex128)
+            step = np.diag([1, 1, 1, np.exp(-1j * phi)]).astype(np.complex128)
+            one_sample = self._decay_superop(1) @ np.kron(step.conj(), step)  # rotate, then 20 ns decay
+            return np.linalg.matrix_power(one_sample, pulse.duration)
+
+        return self._cached(("coupler", pulse.amplitude, pulse.duration), build)
+
     def _advance_to(self, tick: int, what: str) -> None:
         if tick < self.time:
             raise ProtocolError(ErrorCode.INVALID_TIME, f"{what} tick {tick} is before logical time {self.time}")
@@ -302,9 +324,15 @@ class QubitEmulator:
         return channel
 
     def apply_pulse(self, pulse: Pulse) -> None:
-        qubit = self._qubit_for(pulse.channel)
-        self._advance_to(pulse.tick, "pulse")
-        channel = self._pulse_channel(pulse, qubit)
+        if pulse.channel == CHANNEL_COUPLER:
+            if self.n_qubits < 2:
+                raise ProtocolError(ErrorCode.INVALID_FIELD, "coupler pulse needs a two-qubit emulator")
+            self._advance_to(pulse.tick, "pulse")
+            channel = self._coupler_channel(pulse)
+        else:
+            qubit = self._qubit_for(pulse.channel)
+            self._advance_to(pulse.tick, "pulse")
+            channel = self._pulse_channel(pulse, qubit)
         if self.decoherence:
             self._apply_superop(channel)
         else:

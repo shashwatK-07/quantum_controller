@@ -164,6 +164,42 @@ def plot_decoherence(t1_us: float = 20.0, t2_us: float = 15.0, seed: int = 2026)
     return _save(fig, "decoherence.png")
 
 
+def plot_bell(shots: int = 10000, t1_us: float = 20.0, t2_us: float = 15.0, seed: int = 2026) -> Path:
+    from emulator.experiments import BELL_OUTCOMES, bell_experiment
+
+    noisy_kwargs = dict(t1=t1_us * 1e-6, t2=t2_us * 1e-6)
+    ideal = bell_experiment(MockFPGA(LocalLink(QubitEmulator(seed=seed, n_qubits=2))), shots)
+    noisy = bell_experiment(
+        MockFPGA(LocalLink(QubitEmulator(seed=seed + 1, n_qubits=2, **noisy_kwargs))), shots, **noisy_kwargs
+    )
+
+    fig, ax = plt.subplots(figsize=(9, 5.2), dpi=150)
+    x = np.arange(len(BELL_OUTCOMES))
+    width = 0.36
+    for offset, result, color, name in [
+        (-width / 2, ideal, SERIES_1, "Ideal qubits"),
+        (width / 2, noisy, SERIES_2, f"T1 = {t1_us:g} µs, T2 = {t2_us:g} µs"),
+    ]:
+        p = np.array([result.probabilities[k] for k in BELL_OUTCOMES])
+        ax.bar(
+            x + offset, p, width, color=color, edgecolor="white", linewidth=2,
+            label=f"{name}  (state fidelity {result.fidelity:.3f})",
+        )  # fmt: skip
+    ax.hlines([0.5, 0, 0, 0.5], x - 0.42, x + 0.42, colors=REFERENCE, linestyles="--", linewidth=1.5, label="Qiskit ideal")
+    ax.set_xticks(x, [f"|{k[0]}{k[1]}⟩" for k in BELL_OUTCOMES], color=INK, fontsize=11)
+    _style(
+        ax,
+        "Bell state (|00⟩ + |11⟩)/√2",
+        f"H on q0, then CNOT = H·CZ·H on q1 (coupler pulse for the CZ); {shots} shots; outcome labels are q0 q1",
+        "Measured outcome",
+        "Probability",
+    )
+    ax.grid(axis="x", visible=False)
+    ax.set_ylim(0, 0.62)
+    _legend(ax)
+    return _save(fig, "bell_state.png")
+
+
 def _save(fig, name: str) -> Path:
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     path = FIG_DIR / name
@@ -173,7 +209,7 @@ def _save(fig, name: str) -> Path:
     return path
 
 
-PLOTS = {"rabi": plot_rabi, "decoherence": plot_decoherence}
+PLOTS = {"rabi": plot_rabi, "decoherence": plot_decoherence, "bell": plot_bell}
 
 
 def main(argv: list[str] | None = None) -> int:

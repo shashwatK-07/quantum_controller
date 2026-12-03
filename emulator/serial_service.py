@@ -132,6 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="QCTRL-7020 qubit emulator on UART B")
     ap.add_argument("--port", help="serial port (e.g. COM5) or pyserial URL")
     ap.add_argument("--seed", type=int, default=None, help="RNG seed for reproducible runs")
+    ap.add_argument(
+        "--qubits", type=int, choices=[1, 2], default=1, help="2 enables qubit 1 (channel 1) and the CZ coupler (channel 2)"
+    )
     ap.add_argument("--t1-us", type=float, default=None, help="T1 relaxation time in microseconds (default: ideal)")
     ap.add_argument("--t2-us", type=float, default=None, help="T2 dephasing time in microseconds, <= 2*T1")
     ap.add_argument("--list-ports", action="store_true", help="list serial ports and exit")
@@ -153,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         emulator = QubitEmulator(
             seed=args.seed,
+            n_qubits=args.qubits,
             t1=None if args.t1_us is None else args.t1_us * us,
             t2=None if args.t2_us is None else args.t2_us * us,
         )

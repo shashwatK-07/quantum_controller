@@ -29,6 +29,15 @@ MAX_DURATION = 65535
 MIN_SAMPLE_COUNT = 1
 MAX_SAMPLE_COUNT = 64
 
+# Channels. V1 uses only channel 0. The two-qubit extension (docs/Spec_Addendum_Two_Qubit.md)
+# adds qubit 1 and a coupler. Whether a channel exists is the emulator's call: a single-qubit
+# emulator still answers channel != 0 with INVALID_FIELD.
+CHANNEL_QUBIT0 = 0
+CHANNEL_QUBIT1 = 1
+CHANNEL_COUPLER = 2  # CZ coupler: rectangular pulse, freq_word and start_phase must be 0
+MAX_PULSE_CHANNEL = CHANNEL_COUPLER
+MAX_READOUT_CHANNEL = CHANNEL_QUBIT1
+
 
 class MsgType(IntEnum):
     PULSE = 0x10
@@ -222,7 +231,10 @@ def _check_i16(value: int, name: str) -> None:
 
 
 def _validate_pulse(p: Pulse, seq: int | None = None) -> None:
-    _check(p.channel == 0, f"channel must be 0 in V1, got {p.channel}", seq)
+    _check(0 <= p.channel <= MAX_PULSE_CHANNEL, f"pulse channel {p.channel} not in 0-{MAX_PULSE_CHANNEL}", seq)
+    if p.channel == CHANNEL_COUPLER:
+        # One encoding per pulse: the coupler pulse is unmodulated, so these fields must be 0.
+        _check(p.freq_word == 0 and p.start_phase == 0, "coupler pulse needs freq_word = start_phase = 0", seq)
     _check(0 <= p.freq_word <= MAX_FREQ_WORD, f"freq_word {p.freq_word} not in 0-{MAX_FREQ_WORD}", seq)
     _check(0 <= p.start_phase <= MAX_PHASE_INDEX, f"start_phase {p.start_phase} not in 0-{MAX_PHASE_INDEX}", seq)
     _check(MIN_AMPLITUDE <= p.amplitude <= MAX_AMPLITUDE, f"amplitude {p.amplitude} not in {MIN_AMPLITUDE}-{MAX_AMPLITUDE}", seq)
@@ -230,7 +242,9 @@ def _validate_pulse(p: Pulse, seq: int | None = None) -> None:
 
 
 def _validate_readout(r: Readout, seq: int | None = None) -> None:
-    _check(r.channel == 0, f"channel must be 0 in V1, got {r.channel}", seq)
+    _check(
+        0 <= r.channel <= MAX_READOUT_CHANNEL, f"readout channel {r.channel} not in 0-{MAX_READOUT_CHANNEL}", seq
+    )
     _check(
         MIN_SAMPLE_COUNT <= r.sample_count <= MAX_SAMPLE_COUNT,
         f"sample_count {r.sample_count} not in {MIN_SAMPLE_COUNT}-{MAX_SAMPLE_COUNT}",

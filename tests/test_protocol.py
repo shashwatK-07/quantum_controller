@@ -227,7 +227,9 @@ def test_iq_data_length_mismatch_with_sample_count():
         {"duration": 0},  # zero duration
         {"start_phase": 64},  # invalid phase
         {"freq_word": 32},
-        {"channel": 1},
+        {"channel": 3},  # no such channel (0, 1 = qubits, 2 = coupler)
+        {"channel": 2, "start_phase": 16},  # coupler pulses are unmodulated: phase must be 0
+        {"channel": 2, "freq_word": 1},
         {"amplitude": -1},  # negative gain is not allowed
         {"amplitude": 32768},  # on the wire this arrives as i16 -32768
     ],
@@ -261,6 +263,18 @@ def test_gain_bounds_are_accepted(amplitude):
     pulse = Pulse(1, 0, 0, 0, 0, amplitude, 10)
     (frame,) = parse_all(encode_message(pulse, 0))
     assert decode_payload(frame) == pulse
+
+
+@pytest.mark.parametrize("channel", [0, 1, 2])
+def test_pulse_channels_0_to_2_are_valid_on_the_wire(channel):
+    pulse = Pulse(1, 0, channel, 0, 0, 32767, 10)
+    (frame,) = parse_all(encode_message(pulse, 0))
+    assert decode_payload(frame) == pulse
+
+
+def test_readout_channel_2_is_invalid():
+    with pytest.raises(ProtocolError):
+        encode_message(Readout(1, 0, 2, 8), 0)  # the coupler cannot be read out
 
 
 @pytest.mark.parametrize("count", [0, 65])
