@@ -75,6 +75,16 @@ python experiments/plots.py all
 
 ![Rabi oscillation](docs/figures/rabi_sweep.png)
 
+### Detuning and readout calibration
+
+`detuning` drives the qubit off resonance with the frequency word K. The oscillation gets faster and shallower, so a π pulse stops flipping the qubit.
+
+![Rabi chevron](docs/figures/detuning.png)
+
+`readout` prepares |0⟩ and |1⟩, then compares the V1 rule `sum(I) >= 0` with a calibrated boundary that also uses Q. The V1 rule already meets the 99% target with a single sample.
+
+![Readout calibration](docs/figures/readout.png)
+
 ### Decoherence (T1/T2)
 
 By default the qubit is ideal, as in the V1 spec. Pass T1 and T2 to add energy relaxation and dephasing. T2 must be at most 2·T1.
@@ -103,5 +113,5 @@ python experiments/plots.py bell
 
 - [ ] Phase 1: finalize interface spec
 - [x] Phase 2: `protocol.py` (framing, CRC-16), `emulator.py` (pulse reconstruction, evolution, readout), tests
-- [ ] Phase 3: `serial_service.py`, end-to-end on hardware
-- [x] Phase 4: Rabi sweep, T1/T2, CNOT/Bell state (software side; two-qubit wire contract still to be agreed)
+- [ ] Phase 3: end-to-end on hardware (`serial_service.py`, the live monitor and golden vectors are ready; the board is not connected yet)
+- [x] Phase 4: Rabi sweep, detuning, readout calibration, T1/T2, CNOT/Bell state (software side; two-qubit wire contract still to be agreed)

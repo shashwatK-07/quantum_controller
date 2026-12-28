@@ -200,16 +200,91 @@ def plot_bell(shots: int = 10000, t1_us: float = 20.0, t2_us: float = 15.0, seed
     return _save(fig, "bell_state.png")
 
 
-def _save(fig, name: str) -> Path:
+def plot_detuning(seed: int = 2026) -> Path:
+    from matplotlib.colors import LinearSegmentedColormap
+
+    from emulator.experiments import FREQ_STEP_HZ, detuned_rabi_theory, detuning_sweep
+
+    fpga = MockFPGA(LocalLink(QubitEmulator(seed=seed)))
+    chevron = detuning_sweep(fpga, range(0, 13), range(0, 41), shots=60)
+    cut = detuning_sweep(fpga, range(0, 13), [10], shots=1000)
+    mhz = chevron.detuning_hz / 1e6
+    step = FREQ_STEP_HZ / 1e6
+
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 5.0), dpi=150)
+    ramp = LinearSegmentedColormap.from_list("blue", ["#ffffff", "#cce3fd", "#6aabf1", "#257de0", "#0e3d7e"])
+    image = left.imshow(
+        chevron.measured, origin="lower", aspect="auto", cmap=ramp, vmin=0, vmax=1,
+        extent=(-step / 2, mhz[-1] + step / 2, -10, 810),
+    )  # fmt: skip
+    bar = fig.colorbar(image, ax=left, pad=0.02)
+    bar.set_label("Measured P(1)", color=INK_2)
+    bar.outline.set_visible(False)
+    bar.ax.tick_params(colors=INK_2, length=0)
+    _style(
+        left, "Rabi chevron", f"Full gain, {chevron.shots} shots per cell", "Detuning (MHz)", "Pulse duration (ns)"
+    )
+    left.grid(False)
+
+    fine = np.linspace(0, 12, 400)
+    p = cut.measured[0]
+    right.plot(
+        fine * step, detuned_rabi_theory(fine, 10), "--", color=REFERENCE, linewidth=1.5, label="Theory (detuned Rabi formula)"
+    )
+    right.errorbar(
+        mhz, p, yerr=np.sqrt(p * (1 - p) / cut.shots), fmt="o", color=SERIES_1, markersize=8, markeredgecolor="white",
+        markeredgewidth=1.5, elinewidth=1.5, capsize=3, label=f"Measured ({cut.shots} shots, ±1σ)", zorder=3,
+    )  # fmt: skip
+    _style(
+        right,
+        "A π pulse only works on resonance",
+        "10-sample (200 ns) pulse at each frequency word K; one step is 0.78 MHz",
+        "Detuning (MHz)",
+        "P(1)",
+    )
+    right.set_ylim(-0.05, 1.08)
+    _legend(right, ncol=2)
+    return _save(fig, "detuning.png")
+
+
+def plot_readout(shots: int = 3000, seed: int = 2026) -> Path:
+    from emulator.experiments import readout_calibration
+
+    fpga = MockFPGA(LocalLink(QubitEmulator(seed=seed)))
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5.8), dpi=150, sharex=True, sharey=True)
+    for ax, samples in zip(axes, (1, 8)):
+        cal = readout_calibration(fpga, shots, samples)
+        for points, color, label in [(cal.zeros, SERIES_1, "Prepared |0⟩"), (cal.ones, SERIES_2, "Prepared |1⟩")]:
+            ax.scatter(*points.T, s=9, color=color, alpha=0.35, linewidths=0, label=label)
+        ax.axvline(0, color=INK_2, linestyle="--", linewidth=1.5, label="V1 rule: sum(I) ≥ 0")
+        along = np.array([-cal.axis[1], cal.axis[0]])  # the calibrated boundary runs perpendicular to the axis
+        ends = np.array([cal.axis * cal.threshold + s * along for s in (-2, 2)])
+        ax.plot(*ends.T, color=INK, linewidth=1.5, label="Calibrated boundary (uses I and Q)")
+        ax.text(
+            0.02, 0.97, f"Correct shots\nV1 rule: {cal.fidelity_v1:.2%}\nCalibrated: {cal.fidelity_calibrated:.2%}",
+            transform=ax.transAxes, va="top", fontsize=10, color=INK,
+        )  # fmt: skip
+        plural = "s" if samples > 1 else ""
+        _style(ax, f"{samples} readout sample{plural} per shot", f"Average I/Q of each shot, {shots} shots per state", "I", "Q")
+        ax.set_xlim(-1.05, 1.05)
+        ax.set_ylim(-0.75, 0.85)
+        ax.set_aspect("equal")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False, fontsize=9, labelcolor=INK, markerscale=2.5)
+    path = _save(fig, "readout.png", bottom=0.06)
+    return path
+
+
+def _save(fig, name: str, bottom: float = 0.0) -> Path:
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     path = FIG_DIR / name
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, bottom, 1, 1))
     fig.savefig(path, facecolor="white")
     plt.close(fig)
     return path
 
 
-PLOTS = {"rabi": plot_rabi, "decoherence": plot_decoherence, "bell": plot_bell}
+PLOTS = {"rabi": plot_rabi, "decoherence": plot_decoherence, "bell": plot_bell, "detuning": plot_detuning, "readout": plot_readout}
 
 
 def main(argv: list[str] | None = None) -> int:

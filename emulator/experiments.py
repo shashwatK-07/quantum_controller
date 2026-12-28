@@ -230,3 +230,109 @@ def ramsey_experiment(
         names=["amplitude", "t2", "freq", "phase0", "offset"],
     )
     return DecayResult(t, measured, err, shots, params, perr, phases)
+
+
+# ----------------------------------------------------------- frequency detuning
+
+FREQ_STEP_HZ = 50e6 / 64  # one frequency-word step (spec section 02)
+RABI_HZ = 2.5e6  # Rabi frequency at full gain
+
+
+def detuned_rabi_theory(freq_word, samples):
+    """Rabi formula off resonance: P(1) = f0^2/f^2 * sin^2(pi*f*t), with f^2 = f0^2 + detuning^2.
+
+    Further from resonance the qubit oscillates faster but never flips completely.
+    """
+    f = np.hypot(RABI_HZ, np.asarray(freq_word) * FREQ_STEP_HZ)
+    return (RABI_HZ / f) ** 2 * np.sin(np.pi * f * np.asarray(samples) * 20e-9) ** 2
+
+
+@dataclass
+class DetuningResult:
+    freq_words: np.ndarray
+    durations: np.ndarray  # samples
+    measured: np.ndarray  # P(1), shape (len(durations), len(freq_words))
+    shots: int
+
+    @property
+    def detuning_hz(self) -> np.ndarray:
+        return self.freq_words * FREQ_STEP_HZ
+
+
+def detuning_sweep(fpga: MockFPGA, freq_words, durations, shots: int = 200) -> DetuningResult:
+    """Drive the qubit off resonance with frequency word K and read P(1), for every (duration, K)."""
+    freq_words, durations = np.asarray(list(freq_words)), np.asarray(list(durations))
+    measured = np.zeros((len(durations), len(freq_words)))
+    for row, d in enumerate(durations):
+        for col, k in enumerate(freq_words):
+            ones = 0
+            for _ in range(shots):
+                fpga.reset()
+                if d:
+                    fpga.pulse(0, int(d), freq_word=int(k))
+                ones += fpga.readout()
+            measured[row, col] = ones / shots
+    return DetuningResult(freq_words, durations, measured, shots)
+
+
+# --------------------------------------------------------- readout calibration
+
+
+@dataclass
+class ReadoutCalibration:
+    """Integrated (mean) I/Q per shot for a qubit prepared in |0> and in |1>, normalized units."""
+
+    zeros: np.ndarray  # shape (shots, 2)
+    ones: np.ndarray
+    samples: int
+
+    @property
+    def centers(self) -> tuple[np.ndarray, np.ndarray]:
+        return self.zeros.mean(axis=0), self.ones.mean(axis=0)
+
+    @property
+    def sigma(self) -> float:
+        """Noise per component of one integrated shot (falls as 1/sqrt(samples))."""
+        return float(np.sqrt((self.zeros.var(axis=0).mean() + self.ones.var(axis=0).mean()) / 2))
+
+    @property
+    def axis(self) -> np.ndarray:
+        """Unit vector from the 0 center to the 1 center: the best direction to project on."""
+        c0, c1 = self.centers
+        return (c1 - c0) / np.linalg.norm(c1 - c0)
+
+    @property
+    def threshold(self) -> float:
+        """Decision point along ``axis``, halfway between the centers."""
+        c0, c1 = self.centers
+        return float((c0 + c1) @ self.axis / 2)
+
+    def _fidelity(self, score0: np.ndarray, score1: np.ndarray) -> float:
+        return float((np.mean(score0 < 0) + np.mean(score1 >= 0)) / 2)
+
+    @property
+    def fidelity_v1(self) -> float:
+        """Assignment fidelity of the V1 rule, sum(I) >= 0."""
+        return self._fidelity(self.zeros[:, 0], self.ones[:, 0])
+
+    @property
+    def fidelity_calibrated(self) -> float:
+        """Assignment fidelity when projecting on ``axis`` and using ``threshold`` (uses I and Q)."""
+        return self._fidelity(self.zeros @ self.axis - self.threshold, self.ones @ self.axis - self.threshold)
+
+
+def readout_calibration(fpga: MockFPGA, shots: int = 1000, samples: int = 8) -> ReadoutCalibration:
+    """Prepare |0> (nothing) and |1> (X pulse) in turn and record where their I/Q lands."""
+    previous, fpga.readout_samples = fpga.readout_samples, samples
+    try:
+        points: list[list] = [[], []]
+        for _ in range(shots):
+            for state in (0, 1):
+                fpga.reset()
+                if state:
+                    gate(fpga, "X")
+                fpga.readout()
+                points[state].append(np.mean(fpga.last_iq, axis=0) / 32768)
+    finally:
+        fpga.readout_samples = previous
+    return ReadoutCalibration(np.array(points[0]), np.array(points[1]), samples)
