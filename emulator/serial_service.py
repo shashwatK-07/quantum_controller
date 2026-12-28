@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import threading
 import time
 from typing import Callable, Protocol
 
 from .emulator import QubitEmulator
-from .protocol import Frame, FrameParser, MsgType
+from .monitor import ShotMonitor, qiskit_p1
+from .protocol import Frame, FrameParser, MsgType, ProtocolError, decode_payload
 
 log = logging.getLogger("qctrl.serial")
 
@@ -64,8 +66,10 @@ class SerialService:
         *,
         frame_timeout: float = FRAME_TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
+        monitor: ShotMonitor | None = None,
     ) -> None:
         self.port = port
+        self.monitor = monitor
         self.emulator = emulator
         self.frame_timeout = frame_timeout
         self._clock = clock
@@ -116,7 +120,19 @@ class SerialService:
             log.info("seq=%d measured bit %d (logged locally, not sent)", frame.seq, self.emulator.measurements[-1])
         if reply_type == "ERROR":
             self.stats["errors_sent"] += 1
-        self._send(reply)
+        self._send(reply)  # answer first: the FPGA is waiting
+        if self.monitor is not None:
+            self._show(frame, reply)
+
+    def _show(self, frame: Frame, reply: bytes) -> None:
+        (reply_frame,) = FrameParser().feed(reply)
+        try:
+            self.monitor.observe(decode_payload(frame), decode_payload(reply_frame))
+        except ProtocolError:
+            pass  # a malformed request was already answered with ERROR; nothing to count
+        except Exception:
+            log.exception("monitor failed; continuing without it")
+            self.monitor = None
 
     def _send(self, data: bytes) -> None:
         self.port.write(data)
@@ -141,6 +157,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--t1-us", type=float, default=None, help="T1 relaxation time in microseconds (default: ideal)")
     ap.add_argument("--t2-us", type=float, default=None, help="T2 dephasing time in microseconds, <= 2*T1")
+    ap.add_argument(
+        "--monitor", action="store_true", help="show P(1) per pulse program next to Qiskit's prediction (live in a terminal)"
+    )
     ap.add_argument("--list-ports", action="store_true", help="list serial ports and exit")
     ap.add_argument("-v", "--verbose", action="store_true", help="log every frame")
     args = ap.parse_args(argv)
@@ -167,6 +186,13 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as err:
         ap.error(str(err))
 
+    monitor = None
+    if args.monitor:
+        # Redrawing would fight with -v log lines and is useless in a file: then print only the final table.
+        monitor = ShotMonitor(live=sys.stdout.isatty() and not args.verbose)
+        if monitor.live:
+            os.system("")  # makes older Windows consoles interpret ANSI codes
+        qiskit_p1((), 0)  # import Qiskit now: it takes seconds, and the FPGA only waits 2 s for a reply
     import serial
 
     try:
@@ -174,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     except (serial.SerialException, ValueError) as err:
         print(f"Cannot open {args.port}: {err}\nUse --list-ports to see what is connected.", file=sys.stderr)
         return 1
-    service = SerialService(port, emulator)
+    service = SerialService(port, emulator, monitor=monitor)
     print(f"Emulator listening on {args.port} at {BAUDRATE} 8N1. Ctrl+C to stop.")
     try:
         service.run()
@@ -185,6 +211,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         port.close()
+        if monitor is not None and monitor.rows:
+            print(f"\n{monitor.table()}\n")
         print(f"Stopped. {service.stats}")
     return 0
 

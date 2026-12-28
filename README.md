@@ -43,6 +43,16 @@ qctrl-emulator --port COM5 --seed 1 -v
 `-v` logs every frame and each measured bit. The bit is logged locally for verification only and is never sent to the FPGA.
 A partial frame followed by 2 s of silence is discarded. `--port` also accepts pyserial URLs such as `socket://host:port`.
 
+### Live monitor
+
+Add `--monitor` to see each pulse program's measured P(1) next to Qiskit's prediction, updated as shots arrive:
+
+```
+qctrl-emulator --port COM5 --monitor
+```
+
+It works from the UART traffic alone, so it needs no changes on the FPGA. Shots are grouped by the pulses sent since the last RESET. The check column follows the acceptance rule in spec section 07: at least 1000 shots and at most 0.05 error. Qiskit comes with the `dev` extras; without it, those columns show `-`. Programs with a nonzero frequency word have no fixed-axis gate to compare with and also show `-`.
+
 ## Rehearsing without the board
 
 `emulator/mock_fpga.py` plays the FPGA's role. It sends the same frames, follows the same timing rules and classifies readout with `sum(I) >= 0`. Run it in two terminals:
@@ -52,7 +62,7 @@ python -m emulator.mock_fpga --listen 5000
 qctrl-emulator --port socket://127.0.0.1:5000 -v
 ```
 
-It runs the demo gates (X, X/2, H) and prints P(1) for each. Run `python -m emulator.mock_fpga` with no arguments to use an in-process emulator instead.
+It runs the demo gates (X, X/2, H) and prints P(1) for each. Add `--acceptance --shots 1000` for the full acceptance table from the spec. Run `python -m emulator.mock_fpga` with no arguments to use an in-process emulator instead.
 
 ## Experiments and figures
 

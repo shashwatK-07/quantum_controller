@@ -169,9 +169,21 @@ class MockFPGA:
 # ------------------------------------------------------------------------ CLI
 
 
-def _demo(fpga: MockFPGA, shots: int) -> None:
-    """The live-demo sequence: X, X/2 and H, with readout statistics."""
-    programs = {"X": [(0, 10)], "X/2": [(0, 5)], "H": [(0, 10), (48, 5)]}
+DEMO = {"X": [(0, 10)], "X/2": [(0, 5)], "H": [(0, 10), (48, 5)]}
+# Spec section 07, in full: (phase index, samples) at full gain, K = 0.
+ACCEPTANCE = {
+    "idle": [],
+    "X": [(0, 10)],
+    "Y": [(16, 10)],
+    "X/2": [(0, 5)],
+    "X X": [(0, 10), (0, 10)],
+    "H": [(0, 10), (48, 5)],
+    "H H": [(0, 10), (48, 5)] * 2,
+}
+
+
+def _demo(fpga: MockFPGA, shots: int, programs: dict) -> None:
+    """Run each program for ``shots`` shots and print its readout statistics."""
     for name, pulses in programs.items():
         ones = 0
         for _ in range(shots):
@@ -196,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     where.add_argument("--port", help="serial port or pyserial URL of a running qctrl-emulator")
     where.add_argument("--listen", type=int, metavar="TCP_PORT", help="wait for qctrl-emulator to connect via socket://")
     ap.add_argument("--shots", type=int, default=200)
+    ap.add_argument("--acceptance", action="store_true", help="run all acceptance programs of spec section 07, not just the demo gates")
     ap.add_argument("--bell", action="store_true", help="also prepare and read a Bell state (emulator needs --qubits 2)")
     args = ap.parse_args(argv)
 
@@ -219,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         fpga = MockFPGA(link)
         fpga.sync()
-        _demo(fpga, args.shots)
+        _demo(fpga, args.shots, ACCEPTANCE if args.acceptance else DEMO)
         if args.bell:
             _bell_demo(fpga, args.shots)
     finally:
