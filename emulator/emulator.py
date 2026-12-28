@@ -12,6 +12,7 @@ qubit is ideal, as in the V1 spec, and pure states stay pure.
 
 from __future__ import annotations
 
+import logging
 import math
 from functools import lru_cache
 
@@ -25,6 +26,7 @@ from .protocol import (
     Frame,
     IQData,
     Message,
+    MsgType,
     ProtocolError,
     Pulse,
     Readout,
@@ -32,6 +34,8 @@ from .protocol import (
     decode_payload,
     encode_message,
 )
+
+log = logging.getLogger("qctrl.emulator")
 
 # ------------------------------------------------------------------ constants
 
@@ -285,15 +289,24 @@ class QubitEmulator:
         """Full-register unitary (ideal) or superoperator (with decoherence) for one pulse."""
 
         def build():
-            i, q = pulse_samples(pulse.freq_word, pulse.start_phase, pulse.amplitude, pulse.duration)
             if not self.decoherence:
+                i, q = pulse_samples(pulse.freq_word, pulse.start_phase, pulse.amplitude, pulse.duration)
                 return self._embed(pulse_unitary(i, q), qubit)
+            # The LUT address repeats every 64/gcd(K, 64) samples (every sample for K = 0), so build
+            # one period and raise it to a power. Stepping through a 65535-sample pulse one sample at
+            # a time takes longer than the FPGA's 2 s response timeout.
+            period = LUT_SIZE // math.gcd(pulse.freq_word, LUT_SIZE)
+            repeats, tail = divmod(pulse.duration, period)
+            i, q = pulse_samples(pulse.freq_word, pulse.start_phase, pulse.amplitude, min(pulse.duration, period))
             step_decay = self._decay_superop(1)
             s = np.eye(self.dim**2, dtype=np.complex128)
-            for u in sample_unitaries(i, q):  # rotate, then 20 ns of decay, per sample
+            s_tail = s
+            for n, u in enumerate(sample_unitaries(i, q), start=1):  # rotate, then 20 ns of decay, per sample
                 uf = self._embed(u, qubit)
                 s = step_decay @ (np.kron(uf.conj(), uf) @ s)
-            return s
+                if n == tail:
+                    s_tail = s
+            return s_tail @ np.linalg.matrix_power(s, repeats)
 
         key = ("pulse", qubit, pulse.freq_word, pulse.start_phase, pulse.amplitude, pulse.duration)
         return self._cached(key, build)
@@ -360,7 +373,12 @@ class QubitEmulator:
     # -- message handling -----------------------------------------------------------
 
     def handle_message(self, msg: Message) -> Message:
-        """Process one decoded request and return the response message."""
+        """Process one decoded request and return the response message.
+
+        An unexpected exception becomes ERROR 4 (internal failure) with the state left as it
+        was, so one bug cannot take the serial service down in the middle of a session.
+        """
+        before = self.rho, self.time
         try:
             if isinstance(msg, Pulse):
                 self.apply_pulse(msg)
@@ -373,6 +391,10 @@ class QubitEmulator:
                 return IQData(msg.event_id, self.measure(msg.sample_count, msg.tick, qubit))
         except ProtocolError as err:
             return Error(msg.event_id, err.code)
+        except Exception:
+            log.exception("internal failure while handling %r", msg)
+            self.rho, self.time = before
+            return Error(msg.event_id, ErrorCode.INTERNAL)
         # ACK / ERROR / IQ_DATA are Python -> FPGA messages; receiving one is a protocol violation.
         return Error(getattr(msg, "event_id", 0), ErrorCode.INVALID_FIELD)
 
@@ -380,8 +402,11 @@ class QubitEmulator:
         """Decode a CRC-verified frame, process it, and return the encoded response frame.
 
         A malformed payload yields an ERROR frame without touching the quantum state.
-        The request SEQ is echoed in every response.
+        The request SEQ is echoed in every response. An ERROR frame from the FPGA gets no
+        response (empty bytes): answering an error with an error could loop forever.
         """
+        if frame.type == MsgType.ERROR:
+            return b""
         try:
             msg = decode_payload(frame)
         except ProtocolError as err:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 import threading
 import time
 from typing import Callable, Protocol
@@ -105,6 +106,9 @@ class SerialService:
         self.stats["frames"] += 1
         before = len(self.emulator.measurements)
         reply = self.emulator.handle_frame(frame)
+        if not reply:
+            log.warning("seq=%d FPGA reported %s %s; not answered", frame.seq, _type_name(frame.type), frame.payload.hex(" "))
+            return
         reply_type = MsgType(reply[2]).name
         log.info("seq=%d %s -> %s", frame.seq, _type_name(frame.type), reply_type)
         if len(self.emulator.measurements) > before:
@@ -163,13 +167,22 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as err:
         ap.error(str(err))
 
-    port = open_port(args.port)
+    import serial
+
+    try:
+        port = open_port(args.port)
+    except (serial.SerialException, ValueError) as err:
+        print(f"Cannot open {args.port}: {err}\nUse --list-ports to see what is connected.", file=sys.stderr)
+        return 1
     service = SerialService(port, emulator)
     print(f"Emulator listening on {args.port} at {BAUDRATE} 8N1. Ctrl+C to stop.")
     try:
         service.run()
     except KeyboardInterrupt:
         pass
+    except serial.SerialException as err:
+        print(f"Lost {args.port} (adapter unplugged?): {err}", file=sys.stderr)
+        return 1
     finally:
         port.close()
         print(f"Stopped. {service.stats}")
