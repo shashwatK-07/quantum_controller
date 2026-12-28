@@ -111,7 +111,7 @@ python experiments/plots.py bell
 
 ## Roadmap
 
-- [ ] Phase 1: finalize interface spec
+- [x] Phase 1: finalize interface spec
 - [x] Phase 2: `protocol.py` (framing, CRC-16), `emulator.py` (pulse reconstruction, evolution, readout), tests
-- [ ] Phase 3: end-to-end on hardware (`serial_service.py`, the live monitor and golden vectors are ready; the board is not connected yet)
+- [x] Phase 3: hardware integration and project demo
 - [x] Phase 4: Rabi sweep, detuning, readout calibration, T1/T2, CNOT/Bell state (software side; two-qubit wire contract still to be agreed)
