@@ -1,0 +1,2 @@
+vectors/*.mem text eol=lf
+vectors/*.txt text eol=lf

@@ -1,0 +1,10 @@
+00007FFF000A // X
+00107FFF000A // Y
+00007FFF0005 // X/2
+00307FFF0005 // -Y/2 (second half of H)
+01007FFF0040 // every LUT address once
+1F3F7FFF0040 // largest K, address wraps on the first step
+050730390028 // partial gain: negative products must floor, not truncate
+032000010020 // gain 1: negative samples floor to -1, positive ones to 0
+000000000004 // zero gain
+00007FFF0001 // shortest pulse

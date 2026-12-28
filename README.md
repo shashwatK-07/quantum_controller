@@ -18,6 +18,7 @@ See [docs/Outline_Quantum_Computing.md](docs/Outline_Quantum_Computing.md) for t
 |---|---|
 | `emulator/` | Python side: `protocol.py`, `emulator.py`, `serial_service.py` |
 | `tests/` | pytest suite (mock FPGA packets, Qiskit cross-checks) |
+| `vectors/` | Golden test vectors for the RTL testbenches ([format](vectors/README.md)) |
 | `fpga/` | RTL and testbenches (hardware partner) |
 | `docs/` | Outline and specification |
 

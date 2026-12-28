@@ -1,0 +1,8 @@
+0801 // clean 1 (+0.4)
+0800 // clean 0 (-0.4)
+0201 // sum = 0 counts as 1
+0200 // sum = -1 is 0
+4000 // most negative sum, -2^21: needs a 22-bit signed accumulator
+4001 // most positive sum
+0401 // first sample disagrees with the sum
+0101 // single sample
